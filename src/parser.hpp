@@ -180,27 +180,6 @@ public:
         }
         return expr_lhs;
     }
-    //     if (peek().value().type == TokenType::int_lit) {
-    //         NodeTermIntLit* term_int_lit = m_allocator.allocate<NodeTermIntLit>();
-    //         term_int_lit->int_lit = consume();
-    //         // NodeTermIntLit* term_int_lit = new NodeTermIntLit{.int_lit = consume()};
-    //         NodeTerm* term = m_allocator.allocate<NodeTerm>();
-    //         term->var = term_int_lit;
-    //         NodeExpr* expr = m_allocator.allocate<NodeExpr>();
-    //         expr->var = term;
-    //         return expr;
-    //     }
-    //     if (peek().value().type == TokenType::ident) {
-    //         NodeTermIdent* term_ident = m_allocator.allocate<NodeTermIdent>();
-    //         term_ident->ident = consume();
-    //         NodeTerm* term = m_allocator.allocate<NodeTerm>();
-    //         term->var = term_ident;
-    //         NodeExpr* expr = m_allocator.allocate<NodeExpr>();
-    //         expr->var = term;
-    //         return expr;
-    //     }
-    //     return {};
-    // };
 
     void error_expected(const std::string& msg) const
     {
@@ -228,22 +207,21 @@ public:
                 if (peek().has_value() && peek().value().type == TokenType::close_paren)
                 {   
                     consume();
-                    Token expr_token = Token{.type = TokenType::int_lit, .line = peek(-2).value().line, .value = "0"};
-                    return new NodeStmt{.var = new NodeStmtExit{.expr = NodeExpr{.var = new NodeTerm{.var = new NodeTermIntLit{.int_lit = expr_token}}}}};
-                    // NodeTermIntLit* term_int_lit = new NodeTermIntLit{.int_lit = expr_token};
-                    // NodeTerm* term = new NodeTerm{.var = term_int_lit};
-                    // NodeExpr expr {.var = term};
-                    // NodeStmtExit* stmnt = new NodeStmtExit{.expr = expr};
+                    auto stmnt = m_allocator.emplace<NodeTermIntLit>(Token{.type = TokenType::int_lit, .line = peek(-2).value().line, .value = "0"});
+                    auto term = m_allocator.emplace<NodeTerm>(NodeTerm{.var = stmnt});
+                    auto expr = m_allocator.emplace<NodeExpr>(NodeExpr{.var = term});
+                    auto stmt_exit = m_allocator.emplace<NodeStmtExit>(NodeStmtExit{.expr = *expr});
+                    auto stmt = m_allocator.emplace<NodeStmt>(NodeStmt{.var = stmt_exit});
+                    return stmt;
+
                 }else if (peek().has_value() && (peek().value().type == TokenType::int_lit || peek().value().type == TokenType::ident))
                 {
                     NodeExpr* expr = parse_expr().value();
                     if ((peek().has_value() && peek().value().type == TokenType::close_paren) && (peek(1).has_value() && isLineEnd(1) == true))
                     {
                         consume();
-                        NodeStmtExit* stmnt = m_allocator.allocate<NodeStmtExit>();
-                        stmnt->expr = *expr;
-                        NodeStmt* stmt = m_allocator.allocate<NodeStmt>();
-                        stmt->var = stmnt;
+                        auto stmnt_exit = m_allocator.emplace<NodeStmtExit>(NodeStmtExit{.expr = *expr});
+                        auto stmt = m_allocator.emplace<NodeStmt>(NodeStmt{.var = stmnt_exit});
                         return stmt;
                         //TODO: Check next tocken is end of file or newline
                     }else{
@@ -276,32 +254,29 @@ public:
                     consume();
                     std::optional<NodeExpr*> expr = parse_expr();
                     if(expr.has_value() && (peek().has_value() && isLineEnd() == true)){
-                        NodeStmtLet* statlet = m_allocator.allocate<NodeStmtLet>();
-                        statlet->ident = ident;
-                        statlet->expr = *expr.value();
-                        NodeStmt* stmt = m_allocator.allocate<NodeStmt>();
-                        stmt->var = statlet;
+                        auto statlet = m_allocator.emplace<NodeStmtLet>(NodeStmtLet{.ident = ident, .expr = *expr.value()});
+                        auto stmt = m_allocator.emplace<NodeStmt>(NodeStmt{.var = statlet});
                         return stmt;
                     }
                     else{
-                        std::cerr<<"Invalid Expression in line"<<
-                        peek().value().line << "\n"<<"expected an expression after '=' in a patra statement"<<std::endl;
+                        std::cerr<<"Invalid Expression in line "<<
+                        peek().value().line << ". "<<"Expected an expression after '=' in a patra statement"<<std::endl;
                         exit(EXIT_FAILURE);
                     }
                 }
-                std::cerr<<"Invalid Usage of 'patra' in line"<<
-                    peek(-1).value().line << "\n"<<"Ex: patra x = 5 "<<std::endl;
+                std::cerr<<"Invalid Usage of 'patra' in line "<<
+                    peek(-1).value().line << "."<<"Expected: patra <identifier> = <expression>"<<std::endl;
                     exit(EXIT_FAILURE);
                 
             }
         }
         if (peek().has_value() && peek().value().type == TokenType::eol) {
             consume();
-            return new NodeStmt{.var = new NodeStmtLine{.eol = peek(-1).value()}};
+            return m_allocator.emplace<NodeStmt>(NodeStmt{.var = m_allocator.emplace<NodeStmtLine>(NodeStmtLine{.eol = peek(-1).value()})});
         }
         if(peek().has_value() && peek().value().type == TokenType::eof){
             consume();
-            return {new NodeStmt{.var = new NodeStmtEnd{.eof = peek(-1).value()}}};
+            return m_allocator.emplace<NodeStmt>(NodeStmt{.var = m_allocator.emplace<NodeStmtEnd>(NodeStmtEnd{.eof = peek(-1).value()})});
         }
 
         return {};
@@ -347,30 +322,8 @@ private:
         return {};
     }
 
-    std::string tokenTypeToString(TokenType type) {
-    switch (type) {
-        case TokenType::int_lit:     return "int_lit";
-        case TokenType::open_paren:  return "open_paren";
-        case TokenType::close_paren: return "close_paren";
-        case TokenType::exit:        return "exit";
-        case TokenType::ident:       return "ident";
-        case TokenType::space:       return "space";
-        case TokenType::tab:         return "tab";
-        case TokenType::eq:          return "eq";
-        case TokenType::let:         return "let";
-        case TokenType::eof:         return "eof";
-        case TokenType::eol:         return "eol";
-        case TokenType::plus:        return "plus";
-        case TokenType::mult:        return "mult";
-        case TokenType::minus:       return "minus";
-        case TokenType::div:         return "div";
-
-        default:                     return "unknown";
-    }
-}
     Token consume()
     {   
-        std::cout<<tokenTypeToString(peek().value().type)<<std::endl;
         return m_tokens.at(m_index++);
     }
 
