@@ -16,6 +16,7 @@ struct NodeTermIdent {
 };
 
 struct NodeExpr;
+struct NodeProg;
 
 struct NodeBinExprAdd {
     NodeExpr* lhs;
@@ -69,14 +70,24 @@ struct NodeStmtEnd {
 struct NodeStmtLine {
     Token eol; // Represents the end of a File (e.g., newline or EOF)
 };
-
+struct NodeFuncCall {
+    Token ident;
+    std::vector<NodeExpr*> args;
+};
+struct NodeFunc {
+    Token ident;
+    NodeProg* progs;
+    std::vector<Token> args;
+    NodeExpr* ret_val;
+};
 struct NodeStmt {
-    std::variant<NodeStmtExit*,NodeStmtLet*,NodeStmtEnd*,NodeStmtLine*> var; // Holds the statement (e.g., pushpak(69))
+    std::variant<NodeStmtExit*,NodeStmtLet*,NodeStmtEnd*,NodeStmtLine*,NodeFuncCall*,NodeFunc*> var; // Holds the statement (e.g., pushpak(69))
 };
 
 struct NodeProg {
     std::vector<NodeStmt*> stmts; // Holds all statements in the file
 };
+
 
 inline std::optional<int> bin_prec(const TokenType type)
 {
@@ -270,6 +281,95 @@ public:
                 
             }
         }
+        if(peek().has_value() && peek().value().type == TokenType::ident){
+                Token ident = consume();
+                if(peek().has_value() && peek().value().type == TokenType::eq){
+                    consume();
+                    std::optional<NodeExpr*> expr = parse_expr();
+                    if(expr.has_value() && (peek().has_value() && isLineEnd() == true)){
+                        auto statlet = m_allocator.emplace<NodeStmtLet>(NodeStmtLet{.ident = ident, .expr = *expr.value()});
+                        auto stmt = m_allocator.emplace<NodeStmt>(NodeStmt{.var = statlet});
+                        return stmt;
+                    }
+                    else{
+                        std::cerr<<"Invalid Expression in line "<<
+                            peek(-1).value().line << "."<<"missing expression after '='"<<std::endl;
+                        
+                        exit(EXIT_FAILURE);
+                    }
+                }
+                std::cerr<<"Invalid Expression in line "<<
+                    peek(-1).value().line << ". "<<"Unexpetced statment "<< peek(-1).value().value.value_or("") <<std::endl;
+                    exit(EXIT_FAILURE);
+                
+            }
+        
+        if (peek().has_value() && peek().value().type == TokenType::func){
+            consume();
+            
+            if(peek().has_value() && peek().value().type == TokenType::ident){
+                Token ident = consume();
+                std::vector<Token> args;
+                if (peek().has_value() && peek().value().type == TokenType::open_paren){
+                    consume();
+                    while(peek().has_value() && peek().value().type == TokenType::ident){
+                        args.push_back(consume());
+                    }
+                    if(peek().has_value() && peek().value().type == TokenType::close_paren){
+                        consume();
+                    }else{
+                        std::cerr<<"Invalid Expression in line "<<
+                            peek(-1).value().line << ". "<<"Expected ')' after function arguments"<<std::endl;
+                        exit(EXIT_FAILURE);
+                    }
+                }
+
+                if(peek().has_value() && peek().value().type == TokenType::colon){
+                    consume();
+                    if(peek().has_value() && peek().value().type == TokenType::eol){
+                        consume();
+                    }
+                    if(peek().has_value() && peek().value().type == TokenType::scope_begin){
+                        consume();
+                        NodeProg* func_progs = m_allocator.emplace<NodeProg>(NodeProg{});
+                        while(peek().has_value() && peek().value().type != TokenType::eof && peek().value().type != TokenType::scope_end && peek().value().type != TokenType::ret && peek().value().type != TokenType::func){
+                            auto stmnt = parse_stmt();
+                            if(stmnt.has_value()){
+                                func_progs->stmts.push_back(stmnt.value());
+                            }
+                            else{
+                                std::cerr<<"Invalid Expression in line "<<
+                                peek().value().line << ". "<<"Expected a valid statement inside function body"<<std::endl;
+                                exit(EXIT_FAILURE);
+                            }
+                        }
+                        if (peek().has_value() && peek().value().type == TokenType::ret) {
+                            consume();
+                            NodeExpr* ret_val = parse_expr().value();
+
+                            try_consume_err(TokenType::eol);
+                            try_consume_err(TokenType::scope_end);
+
+                            auto func = m_allocator.emplace<NodeFunc>(NodeFunc{.ident = ident, .progs = func_progs,.args = args, .ret_val = ret_val});
+                            return m_allocator.emplace<NodeStmt>(NodeStmt{.var = func});
+                        }
+                    }else{
+                        std::cerr<<"Invalid Expression in line "<<
+                            peek(-1).value().line << ". "<<"Expected return type after ':'"<<std::endl;
+                        exit(EXIT_FAILURE);
+                    }
+                }else{
+                    std::cerr<<"Invalid Expression in line "<<
+                            peek(-1).value().line << ". "<<"Expected ':' after function arguments"<<std::endl;
+                    exit(EXIT_FAILURE);
+                }
+            }else{
+                std::cerr<<"Invalid Expression in line "<<
+                            peek(-1).value().line << ". "<<"Expected function name after 'karya'"<<std::endl;
+                exit(EXIT_FAILURE);
+            }
+        }
+
         if (peek().has_value() && peek().value().type == TokenType::eol) {
             consume();
             return m_allocator.emplace<NodeStmt>(NodeStmt{.var = m_allocator.emplace<NodeStmtLine>(NodeStmtLine{.eol = peek(-1).value()})});
@@ -310,7 +410,7 @@ private:
         if (peek().has_value() && peek().value().type == type) {
             return consume();
         }
-        error_expected(std::to_string(static_cast<int>(type)));
+        error_expected(tokenTypeToString(type));
         return {};
     }
 

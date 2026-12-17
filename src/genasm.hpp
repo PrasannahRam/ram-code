@@ -167,6 +167,22 @@ public:
             {
                 
             }   
+            void operator()(const NodeFunc* func) const
+            {
+                // gen.m_output << "    ;; function call\n";
+                // for (const auto& arg : func_call->args) {
+                //     gen.gen_expr(arg);
+                // }
+                // gen.m_output << "    call " << func_call->ident.value.value() << "\n";
+            }
+            void operator()(const NodeFuncCall* func_call) const
+            {
+                // gen.m_output << "    ;; function call\n";
+                // for (const auto& arg : func_call->args) {
+                //     gen.gen_expr(arg);
+                // }
+                // gen.m_output << "    call " << func_call->ident.value.value() << "\n";
+            }
         };
         StmtVisitor visitor({ .gen = *this });
         std::visit(visitor, stmt->var);

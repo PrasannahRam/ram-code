@@ -28,27 +28,6 @@
 //     return asmCode.str();
 // }
 
-std::string tokenTypeToString(TokenType type) {
-    switch (type) {
-        case TokenType::int_lit:     return "int_lit";
-        case TokenType::open_paren:  return "open_paren";
-        case TokenType::close_paren: return "close_paren";
-        case TokenType::exit:        return "exit";
-        case TokenType::ident:       return "ident";
-        case TokenType::space:       return "space";
-        case TokenType::tab:         return "tab";
-        case TokenType::eq:          return "eq";
-        case TokenType::let:         return "let";
-        case TokenType::eof:         return "eof";
-        case TokenType::eol:         return "eol";
-        case TokenType::plus:        return "plus";
-        case TokenType::mult:        return "mult";
-        case TokenType::minus:       return "minus";
-        case TokenType::div:         return "div";
-
-        default:                     return "unknown";
-    }
-}
 
 
 int main(int argc, char* argv[]) {
@@ -87,13 +66,13 @@ int main(int argc, char* argv[]) {
 
     std::vector<Token> tokens = lexer.tokenize();
 
-    // for (const auto& token : tokens) {
-    //     std::cout << "Token: " << tokenTypeToString(token.type) << ", Line: " << token.line;
-    //     if (token.value.has_value()) {
-    //         std::cout << ", Value: " << token.value.value();
-    //     }
-    //     std::cout << std::endl;
-    // }
+    for (const auto& token : tokens) {
+        std::cout << "Token: " << tokenTypeToString(token.type) << ", Line: " << token.line;
+        if (token.value.has_value()) {
+            std::cout << ", Value: " << token.value.value();
+        }
+        std::cout << std::endl;
+    }
 
     Parser parser(std::move(tokens));
     std::optional<NodeProg> tree = parser.parse_prog();
