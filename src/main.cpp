@@ -66,13 +66,13 @@ int main(int argc, char* argv[]) {
 
     std::vector<Token> tokens = lexer.tokenize();
 
-    for (const auto& token : tokens) {
-        std::cout << "Token: " << tokenTypeToString(token.type) << ", Line: " << token.line;
-        if (token.value.has_value()) {
-            std::cout << ", Value: " << token.value.value();
-        }
-        std::cout << std::endl;
-    }
+    // for (const auto& token : tokens) {
+    //     std::cout << "Token: " << tokenTypeToString(token.type) << ", Line: " << token.line;
+    //     if (token.value.has_value()) {
+    //         std::cout << ", Value: " << token.value.value();
+    //     }
+    //     std::cout << std::endl;
+    // }
 
     Parser parser(std::move(tokens));
     std::optional<NodeProg> tree = parser.parse_prog();

@@ -125,10 +125,12 @@ public:
                 }else if (buf == "patra") {
                     tokens.push_back({ TokenType::let, line_count });
                     buf.clear();
-                }else if (buf == "yadi") {
-                    tokens.push_back({ TokenType::_if_, line_count });
-                    buf.clear();
-                }else if (buf == "ret") {
+                }
+                // else if (buf == "yadi") {
+                //     tokens.push_back({ TokenType::_if_, line_count });
+                //     buf.clear();
+                // }
+                else if (buf == "ret") {
                     tokens.push_back({ TokenType::ret, line_count });
                     buf.clear();
                 }
