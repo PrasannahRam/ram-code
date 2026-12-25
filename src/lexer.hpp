@@ -28,6 +28,8 @@ enum class TokenType {
     colon,
     ret
 };
+
+//for testing purposes, to print the token type as a string
 std::string tokenTypeToString(TokenType type) {
     switch (type) {
         case TokenType::int_lit:     return "int_lit";

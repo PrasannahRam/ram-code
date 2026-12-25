@@ -1,120 +1,128 @@
 #pragma once
 
 #include <algorithm>
+#include <sstream>
+#include <string>
 #include <utility>
+#include <vector>
 #include "parser.hpp"
+
 class GenAsm {
 public:
     explicit GenAsm(NodeProg prog)
         : m_prog(std::move(prog)) {}
-    
-    
-        void gen_term(const NodeTerm* term)
+
+    void gen_term(const NodeTerm* term)
+    {
+        struct TermVisitor {
+            GenAsm& gen;
+
+            void operator()(const NodeTermIntLit* term_int_lit) const
             {
-                struct TermVisitor {
-                    GenAsm& gen;
+                gen.out() << "    mov rax, " << term_int_lit->int_lit.value.value() << "\n";
+                gen.push("rax");
+            }
 
-                    void operator()(const NodeTermIntLit* term_int_lit) const
-                    {
-                        gen.m_output << "    mov rax, " << term_int_lit->int_lit.value.value() << "\n";
-                        gen.push("rax");
-                    }
-                    void operator()(const NodeTermIdent* term_ident) const
-                    {   
-                        //get the identifier from the list of variables and get its stack location
-                        const auto identifier = std::ranges::find_if(std::as_const(gen.m_vars), [&](const Var& var) {
-                        return var.name == term_ident->ident.value.value();
-                        });
+            void operator()(const NodeTermIdent* term_ident) const
+            {
+                const std::string& name = term_ident->ident.value.value();
+                const auto identifier = std::ranges::find_if(
+                    std::as_const(gen.m_vars),
+                    [&](const Var& var) { return var.name == name; });
 
-                        if (identifier == gen.m_vars.cend()) {
-                        std::cerr << "Undeclared identifier: " << term_ident->ident.value.value() << std::endl;
-                        exit(EXIT_FAILURE);
-                        }
-                        size_t offset = gen.m_stack_size - identifier->stack_loc;
-                        gen.m_output<<"    mov r8,"<<offset*8<<"\n";
-                        gen.m_output<<"    add r8,rsp\n";
-                        gen.push("[r8]");
-                    }
-                    void operator()(const NodeTermParen* term_paren) const
-                    {
-                        gen.gen_expr(term_paren->expr);
-                    }
-                    
-                };
-                TermVisitor visitor({ .gen = *this });
-                std::visit(visitor, term->var);
-            
+                if (identifier == gen.m_vars.cend()) {
+                    std::cerr << "Undeclared identifier: " << name << std::endl;
+                    std::exit(EXIT_FAILURE);
+                }
+
+                gen.out() << "    mov r8, " << gen.variable_offset(*identifier) << "\n";
+                gen.out() << "    add r8, rsp\n";
+                gen.push("[r8]");
+            }
+
+            void operator()(const NodeTermParen* term_paren) const
+            {
+                gen.gen_expr(term_paren->expr);
+            }
+
+            void operator()(const NodeFuncCall* func_call) const
+            {
+                gen.gen_func_call(func_call, true);
+            }
         };
 
-        void gen_bin_expr(const NodeBinExpr* bin_expr){
-            struct BinExprVisitor {
-                            GenAsm& gen;
+        std::visit(TermVisitor{*this}, term->var);
+    }
 
-                            void operator()(const NodeBinExprAdd* add) const
-                            {
-                                gen.gen_expr(add->lhs);
-                                gen.gen_expr(add->rhs);
-                                gen.pop("rbx");
-                                gen.pop("rax");
-                                gen.m_output << "    add rax, rbx\n";
-                                gen.push("rax");
-                            }
-                            void operator()(const NodeBinExprMulti* multi) const
-                            {
-                                gen.gen_expr(multi->lhs);
-                                gen.gen_expr(multi->rhs);
-                                gen.pop("rbx");
-                                gen.pop("rax");
-                                gen.m_output << "    imul rax, rbx\n";
-                                gen.push("rax");
-                            }
-                            void operator()(const NodeBinExprSub* sub) const
-                            {
-                                gen.gen_expr(sub->lhs);
-                                gen.gen_expr(sub->rhs);
-                                gen.pop("rbx");
-                                gen.pop("rax");
-                                gen.m_output << "    sub rax, rbx\n";
-                                gen.push("rax");
-                            }
-                            void operator()(const NodeBinExprDiv* div) const
-                            {
-                                gen.gen_expr(div->lhs);
-                                gen.gen_expr(div->rhs);
-                                gen.pop("rbx");
-                                gen.pop("rax");
-                                // Clear the remainder register before division
-                                gen.m_output << "    xor rdx, rdx\n";
-                                // Perform signed division: rax = rax / rbx, remainder in rdx
-                                gen.m_output << "    idiv rbx\n";
-                                // Push the quotient (result of division) onto the stack
-                                gen.push("rax");
-                            }
-                            };
-                        BinExprVisitor visitor { .gen = *this };
-                        std::visit(visitor, bin_expr->var);
-                    }
+    void gen_bin_expr(const NodeBinExpr* bin_expr)
+    {
+        struct BinExprVisitor {
+            GenAsm& gen;
 
-        void gen_expr(const NodeExpr* expr)
+            void operator()(const NodeBinExprAdd* add) const
             {
-                struct ExprVisitor {
-                    GenAsm& gen;
+                gen.gen_expr(add->lhs);
+                gen.gen_expr(add->rhs);
+                gen.pop("rbx");
+                gen.pop("rax");
+                gen.out() << "    add rax, rbx\n";
+                gen.push("rax");
+            }
 
-                    void operator()(const NodeTerm* term) const
-                    {
-                        gen.gen_term(term);
-                    }
-                    void operator()(const NodeBinExpr* bin_expr) const
-                    {   
-                        gen.gen_bin_expr(bin_expr);
-                    }
-                };
-                ExprVisitor visitor { .gen = *this };
-                std::visit(visitor, expr->var);
+            void operator()(const NodeBinExprMulti* multi) const
+            {
+                gen.gen_expr(multi->lhs);
+                gen.gen_expr(multi->rhs);
+                gen.pop("rbx");
+                gen.pop("rax");
+                gen.out() << "    imul rax, rbx\n";
+                gen.push("rax");
             }
-        void write_mem_loc(int* location, int value) {
-                
+
+            void operator()(const NodeBinExprSub* sub) const
+            {
+                gen.gen_expr(sub->lhs);
+                gen.gen_expr(sub->rhs);
+                gen.pop("rbx");
+                gen.pop("rax");
+                gen.out() << "    sub rax, rbx\n";
+                gen.push("rax");
             }
+
+            void operator()(const NodeBinExprDiv* div) const
+            {
+                gen.gen_expr(div->lhs);
+                gen.gen_expr(div->rhs);
+                gen.pop("rbx");
+                gen.pop("rax");
+                gen.out() << "    cqo\n";
+                gen.out() << "    idiv rbx\n";
+                gen.push("rax");
+            }
+        };
+
+        std::visit(BinExprVisitor{*this}, bin_expr->var);
+    }
+
+    void gen_expr(const NodeExpr* expr)
+    {
+        struct ExprVisitor {
+            GenAsm& gen;
+
+            void operator()(const NodeTerm* term) const
+            {
+                gen.gen_term(term);
+            }
+
+            void operator()(const NodeBinExpr* bin_expr) const
+            {
+                gen.gen_bin_expr(bin_expr);
+            }
+        };
+
+        std::visit(ExprVisitor{*this}, expr->var);
+    }
+
     void gen_stmt(const NodeStmt* stmt)
     {
         struct StmtVisitor {
@@ -123,109 +131,228 @@ public:
             void operator()(const NodeStmtExit* stmt_exit) const
             {
                 gen.gen_expr(&stmt_exit->expr);
-                gen.m_output << "    ;; exit\n";
-                gen.m_output << "    mov rax, 60\n";
+                gen.out() << "    ;; exit\n";
+                gen.out() << "    mov rax, 60\n";
                 gen.pop("rdi");
-                gen.m_output << "    syscall\n";
-                
+                gen.out() << "    syscall\n";
             }
+
             void operator()(const NodeStmtLet* stmt_let) const
-            {   
-                gen.m_output << "    ;; let\n";
+            {
+                gen.out() << "    ;; variable " << stmt_let->ident.value.value() << "\n";
                 gen.gen_expr(&stmt_let->expr);
-                if (std::ranges::find_if(
-                        std::as_const(gen.m_vars),
-                        [&](const Var& var) { return var.name == stmt_let->ident.value.value(); })
-                    != gen.m_vars.cend()) {
 
-                    
-                    const auto identifier = std::ranges::find_if(std::as_const(gen.m_vars), [&](const Var& var) {
-                        return var.name == stmt_let->ident.value.value();
-                        });
+                const auto identifier = std::ranges::find_if(
+                    std::as_const(gen.m_vars),
+                    [&](const Var& var) { return var.name == stmt_let->ident.value.value(); });
 
-                        size_t offset = gen.m_stack_size - identifier->stack_loc;
-                        gen.m_output<<"    mov r8,"<<offset*8<<"\n";
-                        gen.m_output<<"    add r8,rsp\n";
-                        gen.pop("rax");
-                        gen.m_output<<"    mov [r8], rax\n";
+                if (identifier == gen.m_vars.cend()) {
+                    // The expression result is already on the stack. Keep that slot
+                    // as the variable's storage for the rest of this scope.
+                    gen.m_vars.push_back({
+                        .name = stmt_let->ident.value.value(),
+                        .stack_loc = gen.m_stack_size
+                    });
+                    return;
+                }
 
-
-                    // std::cerr << "Identifier already used: " << stmt_let->ident.value.value() << std::endl;
-                    // exit(EXIT_FAILURE);
-
-                    
-                };
-                gen.m_vars.push_back({ .name = stmt_let->ident.value.value(), .stack_loc = gen.m_stack_size });
-
-                
+                // Resolve the destination before popping the expression result,
+                // because the pop changes rsp.
+                gen.out() << "    mov r8, " << gen.variable_offset(*identifier) << "\n";
+                gen.out() << "    add r8, rsp\n";
+                gen.pop("rax");
+                gen.out() << "    mov [r8], rax\n";
             }
-            void operator()(const NodeStmtEnd* stmt_end) const
+
+            void operator()(const NodeStmtEnd*) const {}
+            void operator()(const NodeStmtLine*) const {}
+
+            void operator()(const NodeFunc*) const
             {
-                
+                // Function bodies are emitted in a separate pass after _start.
             }
-            void operator()(const NodeStmtLine* stmt_line) const
-            {
-                
-            }   
-            void operator()(const NodeFunc* func) const
-            {
-                // gen.m_output << "    ;; function call\n";
-                // for (const auto& arg : func_call->args) {
-                //     gen.gen_expr(arg);
-                // }
-                // gen.m_output << "    call " << func_call->ident.value.value() << "\n";
-            }
+
             void operator()(const NodeFuncCall* func_call) const
             {
-                // gen.m_output << "    ;; function call\n";
-                // for (const auto& arg : func_call->args) {
-                //     gen.gen_expr(arg);
-                // }
-                // gen.m_output << "    call " << func_call->ident.value.value() << "\n";
+                gen.gen_func_call(func_call, false);
             }
         };
-        StmtVisitor visitor({ .gen = *this });
-        std::visit(visitor, stmt->var);
+
+        std::visit(StmtVisitor{*this}, stmt->var);
     }
-    
+
     [[nodiscard]] std::string gen_prog()
     {
-        m_output << "global _start\n_start:\n";
+        collect_functions();
 
+        out() << "global _start\n_start:\n";
         for (const NodeStmt* stmt : m_prog.stmts) {
-            // std::cout<<stmt->var.index()<<std::endl;
             gen_stmt(stmt);
         }
-            // std::cout<<m_output.str()<<std::endl;
+        out() << "    mov rax, 60\n";
+        out() << "    mov rdi, 0\n";
+        out() << "    syscall\n";
 
+        // Generate each function into its own string, indexed by the matching
+        // name/label in m_functions, then append the stored assembly.
+        for (FunctionCode& function : m_functions) {
+            std::stringstream function_output;
+            std::stringstream* previous_output = m_active_output;
+            m_active_output = &function_output;
 
-        m_output << "    mov rax, 60\n";
-        m_output << "    mov rdi, 0\n";
-        m_output << "    syscall\n";
-        return m_output.str();
+            generate_function(*function.definition);
+            function.assembly = function_output.str();
+
+            m_active_output = previous_output;
+        }
+
+        for (const FunctionCode& function : m_functions) {
+            out() << function.assembly;
+        }
+        return m_main_output.str();
     }
 
 private:
-    NodeProg m_prog;
-    std::stringstream m_output;
-
     struct Var {
         std::string name;
-        size_t stack_loc;
+        size_t stack_loc = 0;
+        bool is_parameter = false;
+        size_t param_index = 0;
     };
+
+    struct FunctionCode {
+        std::string name;
+        std::string label;
+        std::string assembly;
+        size_t arity = 0;
+        const NodeFunc* definition = nullptr;
+    };
+
+    NodeProg m_prog;
+    std::stringstream m_main_output;
+    std::stringstream* m_active_output = &m_main_output;
+    std::vector<FunctionCode> m_functions;
+    std::vector<Var> m_vars;
+    size_t m_stack_size = 0;
+
+    std::stringstream& out()
+    {
+        return *m_active_output;
+    }
+
+    const FunctionCode* find_function(const std::string& name) const
+    {
+        const auto function = std::ranges::find_if(
+            m_functions, [&](const FunctionCode& item) { return item.name == name; });
+        return function == m_functions.cend() ? nullptr : &*function;
+    }
+
+    void collect_functions()
+    {
+        for (const NodeStmt* stmt : m_prog.stmts) {
+            if (const auto* function = std::get_if<NodeFunc*>(&stmt->var)) {
+                const std::string name = (*function)->ident.value.value();
+                if (find_function(name) != nullptr) {
+                    std::cerr << "Function already defined: " << name << std::endl;
+                    std::exit(EXIT_FAILURE);
+                }
+                m_functions.push_back({
+                    .name = name,
+                    .label = "ram_fn_" + name,
+                    .arity = (*function)->args.size(),
+                    .definition = *function
+                });
+            }
+        }
+    }
+
+    size_t variable_offset(const Var& var) const
+    {
+        if (var.is_parameter) {
+            // At function entry: [rsp] is the return address and arguments
+            // follow in declaration order. Local pushes move them farther away.
+            return (m_stack_size + var.param_index + 1) * 8;
+        }
+        return (m_stack_size - var.stack_loc) * 8;
+    }
+
+    void gen_func_call(const NodeFuncCall* func_call, bool keep_result)
+    {
+        const FunctionCode* function = find_function(func_call->ident.value.value());
+        if (function == nullptr) {
+            std::cerr << "Unknown function: " << func_call->ident.value.value() << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
+        if (func_call->args.size() != function->arity) {
+            std::cerr << "Function '" << function->name << "' expects " << function->arity
+                      << " argument(s), got " << func_call->args.size() << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
+
+        // Push in reverse so arg 0 is nearest to the return address in
+        // the callee's stack frame.
+        for (auto arg = func_call->args.rbegin(); arg != func_call->args.rend(); ++arg) {
+            gen_expr(*arg);
+        }
+
+        out() << "    call " << function->label << "\n";
+        if (!func_call->args.empty()) {
+            out() << "    add rsp, " << func_call->args.size() * 8 << "\n";
+            m_stack_size -= func_call->args.size();
+        }
+        if (keep_result) {
+            push("rax");
+        }
+    }
+
+    void generate_function(const NodeFunc& function)
+    {
+        const std::vector<Var> saved_vars = std::move(m_vars);
+        const size_t saved_stack_size = m_stack_size;
+        m_vars.clear();
+        m_stack_size = 0;
+
+        const FunctionCode* info = find_function(function.ident.value.value());
+        out() << info->label << ":\n";
+        out() << "    ;; function " << info->name << "\n";
+
+        for (size_t i = 0; i < function.args.size(); ++i) {
+            const std::string name = function.args[i].value.value();
+            const auto duplicate = std::ranges::find_if(
+                std::as_const(m_vars), [&](const Var& var) { return var.name == name; });
+            if (duplicate != m_vars.cend()) {
+                std::cerr << "Duplicate parameter '" << name << "' in function '"
+                          << info->name << "'" << std::endl;
+                std::exit(EXIT_FAILURE);
+            }
+            m_vars.push_back({.name = name, .is_parameter = true, .param_index = i});
+        }
+
+        for (const NodeStmt* stmt : function.progs->stmts) {
+            gen_stmt(stmt);
+        }
+
+        gen_expr(function.ret_val);
+        pop("rax");
+        if (m_stack_size != 0) {
+            out() << "    add rsp, " << m_stack_size * 8 << "\n";
+            m_stack_size = 0;
+        }
+        out() << "    ret\n";
+
+        m_vars = saved_vars;
+        m_stack_size = saved_stack_size;
+    }
 
     void push(const std::string& reg)
     {
-        m_output << "    push " << reg << "\n";
-        m_stack_size++;
+        out() << "    push " << reg << "\n";
+        ++m_stack_size;
     }
 
     void pop(const std::string& reg)
     {
-        m_output << "    pop " << reg << "\n";
-        m_stack_size--;
+        out() << "    pop " << reg << "\n";
+        --m_stack_size;
     }
-
-    size_t m_stack_size = 0;
-    std::vector<Var> m_vars {};
 };

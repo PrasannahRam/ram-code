@@ -15,6 +15,7 @@ struct NodeTermIdent {
     Token ident; // Holds the identifier token (e.g., "x")
 };
 
+struct NodeFuncCall;
 struct NodeExpr;
 struct NodeProg;
 
@@ -46,8 +47,13 @@ struct NodeTermParen {
     NodeExpr* expr;
 };
 
+struct NodeFuncCall {
+    Token ident;
+    std::vector<NodeExpr*> args;
+};
+
 struct NodeTerm {
-    std::variant<NodeTermIntLit*,NodeTermIdent*,NodeTermParen*> var;
+    std::variant<NodeTermIntLit*,NodeTermIdent*,NodeTermParen*,NodeFuncCall*> var;
 };
 
 struct NodeExpr {
@@ -69,10 +75,6 @@ struct NodeStmtEnd {
 
 struct NodeStmtLine {
     Token eol; // Represents the end of a File (e.g., newline or EOF)
-};
-struct NodeFuncCall {
-    Token ident;
-    std::vector<NodeExpr*> args;
 };
 struct NodeFunc {
     Token ident;
@@ -118,6 +120,11 @@ public:
             return term;
         }
         if (auto ident = try_consume(TokenType::ident)) {
+            if (peek().has_value() && peek().value().type == TokenType::open_paren) {
+                auto call = parse_func_call(ident.value());
+                auto term = m_allocator.emplace<NodeTerm>(NodeTerm{.var = call});
+                return term;
+            }
             auto expr_ident = m_allocator.emplace<NodeTermIdent>(ident.value());
             auto term = m_allocator.emplace<NodeTerm>(expr_ident);
             return term;
@@ -135,6 +142,23 @@ public:
         return {};
     }
 
+    NodeFuncCall* parse_func_call(const Token& ident)
+    {
+        try_consume_err(TokenType::open_paren);
+        std::vector<NodeExpr*> args;
+        while (peek().has_value() && peek().value().type != TokenType::close_paren) {
+            auto arg = parse_expr();
+            if (!arg.has_value()) {
+                error_expected("function argument expression");
+            }
+            args.push_back(arg.value());
+        }
+        try_consume_err(TokenType::close_paren);
+        return m_allocator.emplace<NodeFuncCall>(NodeFuncCall{
+            .ident = ident,
+            .args = std::move(args)
+        });
+    }
 
 
     std::optional<NodeExpr*> parse_expr(const int min_prec = 0)
@@ -298,8 +322,18 @@ public:
                         exit(EXIT_FAILURE);
                     }
                 }
+                if (peek().has_value() && peek().value().type == TokenType::open_paren) {
+                    auto call = parse_func_call(ident);
+                    if (!isLineEnd()) {
+                        std::cerr << "Invalid function call on line " << ident.line
+                                  << ". Expected the call to end at the end of the line" << std::endl;
+                        exit(EXIT_FAILURE);
+                    }
+
+                    return m_allocator.emplace<NodeStmt>(NodeStmt{.var = call});
+                }
                 std::cerr<<"Invalid Expression in line "<<
-                    peek(-1).value().line << ". "<<"Unexpetced statment "<< peek(-1).value().value.value_or("") <<std::endl;
+                    peek(-1).value().line << ". "<<"Unexpected statement "<< peek(-1).value().value.value_or("") <<std::endl;
                     exit(EXIT_FAILURE);
                 
             }
